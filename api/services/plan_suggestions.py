@@ -271,19 +271,24 @@ def _generate(prompt: str, *, system_prompt=None, response_schema=None) -> objec
     # Таймаут ответа API не прерывает вызов моста. Место освобождает сам вызов.
     def invoke():
         try:
+            instructions = system_prompt or _SYSTEM
+            if response_schema is not None and not local_only:
+                # Общий чат сохраняет совместимость с действующими профилями моделей.
+                instructions += '\nJSON Schema: ' + json.dumps(
+                    response_schema, ensure_ascii=False, separators=(',', ':'),
+                )
             messages = [
-                {'role': 'system', 'content': system_prompt or _SYSTEM},
+                {'role': 'system', 'content': instructions},
                 {'role': 'user', 'content': prompt},
             ]
-            structured = {'format': response_schema} if response_schema is not None else {}
             if local_only:
                 response = bridge.call(
                     'ollama_framework.chat_local', messages=messages, model=model,
-                    timeout=timeout, num_predict=512, **structured,
+                    timeout=timeout, num_predict=512, format=response_schema,
                 )
             else:
                 response = bridge.call(
-                    'ollama_framework.chat', messages=messages, **structured,
+                    'ollama_framework.chat', messages=messages,
                     temperature=0, num_predict=4096, skip_env_injection=bool(model),
                     config={
                         'request_timeout': timeout, 'max_retries': 0, 'keep_alive': '5m',

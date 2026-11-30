@@ -67,11 +67,13 @@ class PageTypeSuggestionTests(TestCase):
         self.assertIn('зависит от текущего', response.data['detail'])
         self.assertFalse(Job.objects.exists())
 
+    @override_settings(SCOUT_AI_LOCAL_ONLY=True, SCOUT_AI_MODEL='qwen3.5:4b', BRIDGE_TRANSPORT='local')
     def test_one_proposal_then_normal_preview_confirmation_and_collection_without_model(self):
         with patch('modules.scout.api.services.plan_suggestions.bridge') as provider:
             provider.call.return_value=json.dumps(self.rules)
             response=self.post()
             self.assertEqual(response.status_code,200,response.data)
+            self.assertEqual(provider.call.call_args.args, ('ollama_framework.chat_local',))
             schema = provider.call.call_args.kwargs['format']
             self.assertEqual(schema['properties']['fields']['items']['properties']['kind']['enum'], ['css'])
             self.assertEqual(schema['properties']['page_types']['items']['properties']['id']['enum'], ['product'])

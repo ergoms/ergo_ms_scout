@@ -19,6 +19,7 @@ from src.core.utils.base.base_views import BaseAPIView
 
 from .models import VisualSnapshot
 from .permissions import CanConfigureScout
+from .services.constants import MAX_HTML_BYTES
 from .services.errors import ScoutError
 from .services.http_fetch import IMAGE_EXTENSIONS
 from .services.retention_locks import read_resource
@@ -97,7 +98,7 @@ class _SnapshotReadView(BaseAPIView):
         return Response({'code': code, 'detail': detail, **({'path': path} if path else {})}, status=status, headers=headers)
 
     def _snapshot(self, request, public_id):
-        snapshot = VisualSnapshot.objects.filter(
+        snapshot = VisualSnapshot.objects.defer('editor_html').filter(
             public_id=public_id, user_public_id=request.user.public_id,
             created_at__gt=timezone.now() - SNAPSHOT_TTL,
         ).first()
@@ -116,7 +117,7 @@ class _SnapshotReadView(BaseAPIView):
 
     @staticmethod
     def _document(snapshot):
-        if len(snapshot.body) > 1_000_000:
+        if len(snapshot.body) > MAX_HTML_BYTES:
             raise ScoutError('tree_too_large', 'Снимок превышает допустимый объём')
         try:
             return VisualDocument(bytes(snapshot.body), snapshot.charset)

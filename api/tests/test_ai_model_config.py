@@ -1,5 +1,6 @@
 """Выбор модели Scout не зависит от модели по умолчанию других потребителей."""
 
+import json
 from unittest.mock import patch
 
 from django.test import SimpleTestCase, override_settings
@@ -21,6 +22,19 @@ class ScoutAIModelTests(SimpleTestCase):
                 _generate('sample')
                 self.assertNotIn('model',provider.call.call_args.kwargs['config'])
                 self.assertFalse(provider.call.call_args.kwargs['skip_env_injection'])
+
+    def test_general_chat_gets_schema_as_system_instructions(self):
+        schema = {'type': 'object', 'required': ['fields']}
+        with patch('modules.scout.api.services.plan_suggestions.bridge') as provider:
+            provider.call.return_value = '{}'
+            _generate('sample HTML', response_schema=schema)
+            self.assertEqual(provider.call.call_args.args, ('ollama_framework.chat',))
+            options = provider.call.call_args.kwargs
+            self.assertNotIn('format', options)
+            self.assertIs(options['config']['provider_config']['think'], False)
+            system, user = options['messages']
+            self.assertEqual(json.loads(system['content'].split('\nJSON Schema: ', 1)[1]), schema)
+            self.assertEqual(user, {'role': 'user', 'content': 'sample HTML'})
 
     @override_settings(SCOUT_AI_LOCAL_ONLY=True, BRIDGE_TRANSPORT='local')
     def test_strict_local_mode_requires_explicit_model_and_reaches_provider(self):
