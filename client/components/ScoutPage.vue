@@ -85,6 +85,16 @@ const navigationBlocked = computed(
     schedulePanel.value?.writing ||
     schedulePanel.value?.confirming,
 );
+const comparisonRoute = computed(() => {
+  const currentRun = stage.value === "result" ? run.value : null;
+  const job = currentRun?.job_public_id || scheduleJobId.value;
+  return {
+    path: "/scout/compare",
+    query: currentRun?.public_id
+      ? { target: currentRun.public_id, ...(job ? { job } : {}) }
+      : {},
+  };
+});
 async function openSection(section) {
   if (navigationBlocked.value) return;
   const target =
@@ -98,13 +108,7 @@ async function openSection(section) {
               : {}),
           },
         }
-      : {
-          path: "/scout/compare",
-          query:
-            stage.value === "result" && run.value?.public_id
-              ? { target: run.value.public_id }
-              : {},
-        };
+      : comparisonRoute.value;
   if (stage.value === "source" || dirty.value || schedulePanel.value?.dirty) {
     navigationConfirm.value = true;
     let yes;
@@ -748,10 +752,7 @@ function openSystemSettings() {
                   run &&
                   ['completed', 'completed_with_errors'].includes(run.status)
                 "
-                :to="{
-                  path: '/scout/compare',
-                  query: { target: run.public_id },
-                }"
+                :to="comparisonRoute"
                 class="btn btn-outline-secondary"
               >
                 {{ t("scout.comparison.open") }}

@@ -1,5 +1,7 @@
+import runHistoryLocales from './runHistoryLocales.js'
 export default {
   ru: {
+    history: runHistoryLocales.ru,
     priceChanges: 'Изменения цены',
     countLabels: {
       changed: 'Изменилось',
@@ -16,7 +18,7 @@ export default {
     back: 'Вернуться к Scout',
     lead: 'Сравнение сохранённых значений одного поля по явно заданному ключу объекта.',
     manualHint:
-      'Общего списка запусков пока нет. Откройте нужные результаты и скопируйте ссылки из адресной строки. Здесь используются только сохранённые данные — новый сбор не запускается.',
+      'Также можно указать ссылки на сохранённые результаты вручную. Новый сбор не запускается.',
     baseLink: 'Ссылка на исходный результат',
     targetLink: 'Ссылка на более поздний результат',
     linkHint:
@@ -135,6 +137,7 @@ export default {
     },
   },
   en: {
+    history: runHistoryLocales.en,
     priceChanges: 'Price changes',
     countLabels: {
       changed: 'Changed',
@@ -151,7 +154,7 @@ export default {
     back: 'Back to Scout',
     lead: 'Compare saved values of one field using an explicitly configured object key.',
     manualHint:
-      'A complete run list is not available yet. Open the desired results and copy their address-bar links. This view uses saved data only and does not start a collection.',
+      'You can also enter links to saved results manually. This does not start a collection.',
     baseLink: 'Original result link',
     targetLink: 'Later result link',
     linkHint:
@@ -268,6 +271,7 @@ export default {
     },
   },
   fr: {
+    history: runHistoryLocales.fr,
     priceChanges: 'Évolution du prix',
     countLabels: {
       changed: 'Modifié',
@@ -284,7 +288,7 @@ export default {
     back: 'Retour à Scout',
     lead: 'Comparer les valeurs enregistrées d’un champ selon une clé d’objet explicitement définie.',
     manualHint:
-      'La liste complète des exécutions n’est pas encore disponible. Ouvrez les résultats souhaités et copiez leurs liens. Cette vue utilise les données enregistrées et ne lance pas de collecte.',
+      'Vous pouvez aussi saisir les liens des résultats enregistrés. Aucune nouvelle collecte ne démarre.',
     baseLink: 'Lien du résultat initial',
     targetLink: 'Lien du résultat plus récent',
     linkHint:
