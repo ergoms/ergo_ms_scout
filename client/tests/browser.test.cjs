@@ -226,6 +226,50 @@ async function main() {
     await page.setViewportSize({ width: 1440, height: 1100 })
     await page.screenshot({ path: path.join(output, 'result-desktop.png'), fullPage: true })
 
+    const download = ui.getByRole('button', { name: 'Скачать результат', exact: true })
+    const retry = ui.getByRole('button', { name: 'Повторить', exact: true })
+    await page.evaluate(() => {
+      window.__scoutTest.exportExpired = true
+    })
+    await download.click()
+    await ui.getByText(/Результат больше недоступен из-за очистки/).waitFor()
+    assert.equal(await ui.getByRole('button', { name: /Происхождение поля/ }).count(), 0)
+    assert.equal(await download.count(), 0)
+
+    async function openResult(number, availability, recordsStatus = 0) {
+      await page.evaluate(({ number, availability, recordsStatus }) => {
+        const fixture = window.__scoutTest
+        const publicId = `66666666-6666-4666-8666-66666666666${number}`
+        fixture.calls.length = 0
+        fixture.recordsStatus = recordsStatus
+        fixture.exportExpired = false
+        fixture.run = { ...fixture.run, public_id: publicId, results_availability: availability }
+        location.hash = `/?job=${fixture.job.public_id}&run=${publicId}`
+      }, { number, availability, recordsStatus })
+    }
+    for (const [number, availability, message] of [
+      [1, 'expired', /Результат удалён по правилам хранения/],
+      [2, 'purging', /Идёт очистка результата/],
+    ]) {
+      await openResult(number, availability)
+      await ui.getByText(message).waitFor()
+      assert.equal(await page.evaluate(() => window.__scoutTest.calls.some(
+        ([, url]) => url.endsWith('/records/'),
+      )), false)
+      assert.equal(await ui.getByRole('link', { name: 'Сравнить результаты' }).count(), 0)
+      assert.equal(await retry.count(), 0)
+    }
+    await openResult(3, 'available', 410)
+    await ui.getByText(/Результат больше недоступен из-за очистки/).waitFor()
+    assert.equal(await retry.count(), 0)
+    await openResult(4, 'available', 503)
+    await ui.getByText(/Не удалось получить записи/).waitFor()
+    await page.evaluate(() => {
+      window.__scoutTest.recordsStatus = 0
+    })
+    await retry.click()
+    await download.waitFor()
+
     // A saved job can contain multiple URLs and rule kinds that the editor cannot represent.
     await page.evaluate(() => {
       const fixture = window.__scoutTest
