@@ -54,6 +54,10 @@ module.exports = async (browser, output) => {
     assert.equal(await rows.count(), 3)
     assert(await history.locator(`[data-run="${targetId}"] input`).nth(1).isChecked())
     assert(await apply.isDisabled())
+    await history.locator(`[data-run="${targetId}"] input`).first().check()
+    const sameRun = history.getByText(/Выбран один и тот же запуск/)
+    await sameRun.waitFor()
+    assert(await apply.isDisabled())
     for (const id of [
       'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
       'ffffffff-ffff-4fff-8fff-ffffffffffff',
@@ -75,6 +79,7 @@ module.exports = async (browser, output) => {
     assert.equal(await rows.count(), 4)
     await history.locator(`[data-run="${baseId}"] input`).first().focus()
     await page.keyboard.press('Space')
+    assert.equal(await sameRun.count(), 0)
     assert(await apply.isEnabled())
     await apply.click()
     const compare = page.getByRole('button', { name: 'Сравнить поле', exact: true })
@@ -118,6 +123,17 @@ module.exports = async (browser, output) => {
       })
     }
     await page.setViewportSize({ width: 1440, height: 1100 })
+    await page.reload()
+    await history.getByText(/Выбранный запуск ещё не виден/).waitFor()
+    assert(await apply.isDisabled())
+    await history.getByRole('button', { name: 'Загрузить следующие запуски' }).click()
+    await history.locator(`[data-run="${baseId}"] input:checked`).waitFor()
+    assert(await history.locator(`[data-run="${baseId}"] input`).first().isChecked())
+    assert(await history.locator(`[data-run="${targetId}"] input`).nth(1).isChecked())
+    assert(await apply.isEnabled())
+    await page.getByRole('button', { name: 'Поменять стороны местами' }).click()
+    assert(await history.locator(`[data-run="${targetId}"] input`).first().isChecked())
+    assert(await history.locator(`[data-run="${baseId}"] input`).nth(1).isChecked())
     await page.evaluate(() => {
       window.__scoutTest.comparison.history.defer = true
     })

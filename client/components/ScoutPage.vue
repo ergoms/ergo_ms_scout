@@ -49,6 +49,7 @@ const {
   exporting,
   connectionLost,
   recordsError,
+  unavailableReason,
   pageError,
   dirty,
   stage,
@@ -86,13 +87,14 @@ const navigationBlocked = computed(
     schedulePanel.value?.confirming,
 );
 const comparisonRoute = computed(() => {
-  const currentRun = stage.value === "result" ? run.value : null;
+  const currentRun = stage.value === "result" && !unavailableReason.value ? run.value : null;
   const job = currentRun?.job_public_id || scheduleJobId.value;
   return {
     path: "/scout/compare",
-    query: currentRun?.public_id
-      ? { target: currentRun.public_id, ...(job ? { job } : {}) }
-      : {},
+    query: {
+      ...(stage.value === "result" && job ? { job } : {}),
+      ...(currentRun?.public_id ? { target: currentRun.public_id } : {}),
+    },
   };
 });
 async function openSection(section) {
@@ -730,7 +732,7 @@ function openSystemSettings() {
         </template>
 
         <template v-else>
-          <ScoutRunMetrics :items="resultMetrics" />
+          <ScoutRunMetrics v-if="!unavailableReason" :items="resultMetrics" />
           <p
             v-if="run?.error_summary"
             class="alert alert-warning mb-0"
@@ -749,7 +751,7 @@ function openSystemSettings() {
               <h2>{{ t("scout.design.results") }}</h2>
               <RouterLink
                 v-if="
-                  run &&
+                  !unavailableReason && run &&
                   ['completed', 'completed_with_errors'].includes(run.status)
                 "
                 :to="comparisonRoute"
@@ -758,11 +760,14 @@ function openSystemSettings() {
                 {{ t("scout.comparison.open") }}
               </RouterLink>
             </header>
-            <p v-if="recordsLoading" role="status">
+            <p v-if="unavailableReason" class="alert alert-warning mb-0" role="status">
+              {{ t(`scout.workspace.unavailable.${unavailableReason}`) }}
+            </p>
+            <p v-else-if="recordsLoading" role="status">
               {{ t("scout.product.loadingRecords") }}
             </p>
             <p
-              v-if="!records.length && !recordsError && !recordsLoading"
+              v-else-if="!records.length && !recordsError"
               class="scout-muted"
             >
               {{ t("scout.flow.resultEmpty") }}

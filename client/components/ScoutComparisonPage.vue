@@ -233,6 +233,7 @@ function historyJobChanged(jobId) {
       :job-public-id="
         typeof route.query.job === 'string' ? route.query.job : pair?.target.job_public_id
       "
+      :base-run-public-id="ids.base || undefined"
       :target-run-public-id="ids.target || undefined"
       :disabled="loading || comparing"
       @select="selectHistory"
