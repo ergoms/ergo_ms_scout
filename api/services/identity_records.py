@@ -32,7 +32,7 @@ def store_identity_rows(snapshot, revision, schema, rules, rows) -> None:
                 identity_state=state, values=row['values'],
             )
         else:
-            _update_record(existing, snapshot, row, state, drop_query)
+            _update_record(existing, snapshot, row, state, drop_query, auto_images=(revision.crawl or {}).get('auto_images'))
         evidence.extend(
             Evidence(
                 record=existing, snapshot=snapshot, observation_index=index, source_url=snapshot.source_url,
@@ -45,7 +45,7 @@ def store_identity_rows(snapshot, revision, schema, rules, rows) -> None:
     Evidence.objects.bulk_create(evidence, batch_size=500, ignore_conflicts=True)
 
 
-def _update_record(record, snapshot, row, state, drop_query) -> None:
+def _update_record(record, snapshot, row, state, drop_query, *, auto_images=False) -> None:
     index = row['observation_index']
     changed = []
     if state != record.identity_state:
@@ -58,5 +58,14 @@ def _update_record(record, snapshot, row, state, drop_query) -> None:
         record.observation_index = index
         record.values = row['values']
         changed.extend(('snapshot', 'observation_index', 'values'))
+    elif auto_images:
+        # На первой странице URL мог оказаться за пределом числа загрузок. Сохраняем
+        # выбранное название и источник, но привязываем файл, полученный на другой странице.
+        old = record.values['image']['images']
+        new = row['values']['image']['images']
+        if (old and new and old[0]['source_url'] == new[0]['source_url']
+                and old[0]['status'] != 'saved' and new[0]['status'] == 'saved'):
+            record.values['image'] = row['values']['image']
+            changed.append('values')
     if changed:
         record.save(update_fields=changed)

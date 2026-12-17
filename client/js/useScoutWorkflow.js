@@ -7,7 +7,7 @@ import { confirmAction } from '@/js/utils/confirm.js'
 import { handleApiError, showError } from '@/js/utils/toast.js'
 import { downloadMediaFromResult } from '@/js/utils/mediaDownload.js'
 import { scoutEndpoints } from './endpoints.js'
-import { defaultCrawlLimits } from './crawlLimits.js'
+import { autoBudget, autoBudgetPayload, defaultCrawlLimits } from './crawlLimits.js'
 import {
   ACTIVE_STATUSES,
   EXPORTABLE_STATUSES,
@@ -26,6 +26,13 @@ function blankForm() {
     autoFilter: '',
     autoPages: 50,
     autoDepth: 2,
+    autoPagination: true,
+    autoDynamic: false,
+    autoClicks: 5,
+    autoImages: false,
+    autoImageFilter: '',
+    autoMaxImages: 100,
+    autoBudget: {},
     autoHosts: '',
     title: '',
     url: '',
@@ -105,6 +112,14 @@ export function useScoutWorkflow() {
         crawl: {
           mode: 'site',
           auto_links: f.autoLinks,
+          ...(f.autoPagination ? { auto_pagination: true } : {}),
+          ...(f.autoDynamic && Number(f.autoDepth) > 0 ? { auto_clicks: Number(f.autoClicks) } : {}),
+          ...(f.autoImages ? {
+            auto_images: true,
+            auto_image_filter: f.autoImageFilter.trim(),
+            auto_max_images: Number(f.autoMaxImages),
+          } : {}),
+          ...autoBudgetPayload(f.autoPages, f.autoBudget),
           auto_filter: f.autoFilter.trim(),
           allowed_hosts: f.autoHosts.split(',').map((host) => host.trim()).filter(Boolean),
           max_pages: Number(f.autoPages),
@@ -117,8 +132,9 @@ export function useScoutWorkflow() {
     const cards = f.recordMode === 'cards'
     const revision = draftBase.value || savedRevision.value
     const crawl = { ...revision?.crawl }
-    delete crawl.auto_links
-    delete crawl.auto_filter
+    for (const key of Object.keys(crawl)) {
+      if (key.startsWith('auto_')) delete crawl[key]
+    }
     delete crawl.page_types
     delete crawl.sitemap_url
     delete crawl.sitemap_from_robots
@@ -185,7 +201,13 @@ export function useScoutWorkflow() {
       !connectionLost.value &&
       !returning.value &&
       planReady.value &&
-      previewRows.value.length > 0,
+      (previewRows.value.length > 0 ||
+        Boolean(
+          confirmationPlan.value?.crawl?.auto_clicks &&
+          Array.isArray(run.value?.preview) &&
+          run.value.snapshot_count > 0 &&
+          !run.value.error_summary
+        )),
   )
   const canExport = computed(
     () => records.value.length > 0 && EXPORTABLE_STATUSES.includes(run.value?.status),
@@ -233,6 +255,17 @@ export function useScoutWorkflow() {
         autoFilter: crawl.auto_filter || '',
         autoPages: crawl.max_pages,
         autoDepth: crawl.max_depth,
+        autoPagination: !!crawl.auto_pagination,
+        autoDynamic: !!crawl.auto_clicks,
+        autoClicks: crawl.auto_clicks || 5,
+        autoImages: !!crawl.auto_images,
+        autoImageFilter: crawl.auto_image_filter || '',
+        autoMaxImages: crawl.auto_max_images || 100,
+        autoBudget: Object.fromEntries(
+          Object.entries(autoBudget(crawl.max_pages))
+            .filter(([name, value]) => crawl[name] != null && crawl[name] !== value)
+            .map(([name]) => [name, crawl[name]]),
+        ),
         autoHosts: explicitHosts(revision),
       } : {}),
       allowedHosts: Array.isArray(crawl.allowed_hosts) ? crawl.allowed_hosts.join(', ') : '',

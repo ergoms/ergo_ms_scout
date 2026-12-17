@@ -4,6 +4,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from time import monotonic
 
+from django.db.models import Count, Sum
 from django.utils import timezone
 
 from ..models import RunImage
@@ -27,10 +28,17 @@ class _Selection:
     status: str = 'limit'
 
 
-def _stored_images(run_id):
-    return {image.url_hash: image for image in RunImage.objects.filter(run_id=run_id).only(
+def _stored_images(run_id, selected, crawl):
+    images = RunImage.objects.filter(run_id=run_id)
+    totals = images.aggregate(count=Count('pk'), size=Sum('byte_size'))
+    keys = [url_key(url) for url in selected]
+    saved = {image.url_hash: image for image in images.filter(url_hash__in=keys).only(
         'url_hash', 'public_id', 'content_type', 'byte_size',
     )}
+    count, size = MAX_RUN_IMAGES, MAX_RUN_BYTES
+    if crawl and crawl.get('auto_images'):
+        count, size = crawl['auto_max_images'], crawl['auto_max_image_bytes']
+    return saved, count - totals['count'], size - (totals['size'] or 0)
 
 
 def prepare_run_images(task, rows):
@@ -48,13 +56,11 @@ def prepare_run_images(task, rows):
     if (run.status not in (RUN_RUNNING, RUN_PAUSING) or not revision.approved_plan_hash
             or revision.approved_plan_hash != revision.plan_hash):
         return selected
-    saved = _stored_images(run.pk)
-    slots = MAX_RUN_IMAGES - len(saved)
-    byte_budget = MAX_RUN_BYTES - sum(image.byte_size for image in saved.values())
+    crawl = revision.crawl or {}
+    saved, slots, byte_budget = _stored_images(run.pk, selected, crawl)
     # Оставляем секунду для атомарной записи результата перед истечением аренды.
     now = timezone.now()
     remaining = (task.lease_until - now).total_seconds() - 1
-    crawl = revision.crawl or {}
     if crawl.get('mode') == 'site' and run.started_at:
         remaining = min(remaining, crawl['max_seconds'] - (now - run.started_at).total_seconds())
     deadline = monotonic() + min(PAGE_TIMEOUT_SECONDS, remaining)
@@ -86,21 +92,21 @@ def prepare_run_images(task, rows):
     return selected
 
 
-def store_run_images(run_id, selected):
+def store_run_images(run_id, selected, *, crawl=None):
     """Записывается в той же транзакции и с тем же fencing, что и ячейки записей."""
     if not selected:
         return
-    saved = _stored_images(run_id)
-    total_bytes = sum(image.byte_size for image in saved.values())
+    saved, slots, byte_budget = _stored_images(run_id, selected, crawl)
     for url, selection in selected.items():
         key = url_key(url)
         image = saved.get(key)
         if image is None and selection.downloaded is not None:
             downloaded = selection.downloaded
-            if len(saved) < MAX_RUN_IMAGES and total_bytes + downloaded.byte_size <= MAX_RUN_BYTES:
+            if slots > 0 and downloaded.byte_size <= byte_budget:
                 downloaded.save(force_insert=True)
                 image = saved[key] = downloaded
-                total_bytes += image.byte_size
+                slots -= 1
+                byte_budget -= image.byte_size
         result = {'status': selection.status} if image is None else {
             'status': 'saved', 'public_id': str(image.public_id),
             'content_type': image.content_type, 'byte_size': image.byte_size,

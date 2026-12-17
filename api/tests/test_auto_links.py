@@ -49,9 +49,54 @@ class AutoLinkTests(SimpleTestCase):
 
     def test_invalid_or_mixed_settings(self):
         for options in ({'mode': 'pages'}, {'auto_links': 'none'}, {'auto_filter': 12},
+                        {'auto_pagination': 'yes'}, {'auto_images': 1}, {'auto_image_filter': 'foo'},
+                        {'auto_clicks': True}, {'auto_clicks': 21}, {'auto_clicks': 5, 'max_depth': 0},
+                        {'auto_images': True, 'auto_image_filter': 3}, {'auto_max_images': 10},
                         {'visit': [{'kind': 'prefix', 'pattern': '/'}]}, {'sitemap_from_robots': True}):
             with self.subTest(options=options), self.assertRaises(ScoutError):
                 normalize_plan([PAGE], None, crawl={'mode': 'site', 'auto_links': 'follow', **options})
+
+    def test_auto_limits_buttons_and_legacy_plan(self):
+        opts = {'mode': 'site', 'auto_links': 'catalog'}
+        old = normalize_plan([PAGE], None, crawl=opts)
+        self.assertNotIn('auto_pagination', old['crawl'])
+        self.assertEqual(plan_hash(old), plan_hash(normalize_plan(
+            [PAGE], None, crawl={**opts, 'auto_pagination': False, 'auto_images': False})))
+        high = dict(max_pages=60000, max_seconds=60000, max_total_bytes=2_000_000_000)
+        plan = normalize_plan([PAGE], None, crawl={**opts, **high, 'auto_pagination': True})
+        crawl = plan['crawl']
+        self.assertEqual((crawl['max_pages'], crawl['max_seconds'], crawl['max_total_bytes'], crawl['frontier_cap']),
+                         (10000, 43200, 1_000_000_000, 20000))
+        manual = normalize_plan([PAGE], [{'name': 'title', 'kind': 'css', 'selector': 'h1'}],
+                                crawl={'mode': 'site', **high})['crawl']
+        self.assertEqual((manual['max_pages'], manual['max_seconds'], manual['max_total_bytes']), (200, 3600, 50000000))
+        body = b'''<button data-next-url="?page=2">More</button><button data-url="?page=3">Next</button>
+                   <button disabled data-next-url="?page=4">Next</button>
+                   <button data-next-url="https://elsewhere.org/page/5">Next</button>
+                   <button data-href="/buy">Buy</button><button onclick="doMore()">Next</button>'''
+        self.assertEqual(iter_hrefs(body, 'text/html', 'utf-8', PAGE, crawl=crawl)[0],
+                         [PAGE + '?page=2', PAGE + '?page=3'])
+        self.assertEqual(iter_hrefs(body, 'text/html', 'utf-8', PAGE, crawl=old['crawl'])[0], [])
+
+    def test_auto_images_are_candidates_not_html_targets(self):
+        plan = normalize_plan([PAGE], None, crawl={'mode': 'site', 'auto_links': 'follow', 'auto_images': True,
+                                                  'auto_image_filter': ' ПЛАН ', 'auto_max_images': 20000})
+        crawl = plan['crawl']
+        self.assertEqual(normalize_plan(**plan), plan)
+        self.assertEqual((crawl['auto_max_images'], crawl['auto_max_image_bytes']), (10000, 1024 ** 3))
+        body = '''<html><head><base href="/cdn/"></head><body><a href="/detail">Квартира</a>
+                  <img src="/blank" data-original="1.jpg#fragment" alt="Планировка">
+                  <img src="1.jpg" title="Планировка"><img src="2.jpg" alt="Вход">
+                  <nav><img src="3.png" alt="План"></nav><img src="4.png" width="1" alt="План">
+                  <img src="5.svg" alt="План"><img src="data:image/png;base64,xxx" alt="План">
+                  </body></html>'''.encode()
+        self.assertEqual(iter_hrefs(body, 'text/html', 'utf-8', PAGE, crawl=crawl)[0], ['https://example.org/detail'])
+        link, photo = extract_html(body, plan['fields'], plan['record'], source_url=PAGE, auto_crawl=crawl, sku_field='url')
+        self.assertEqual(link['values']['image']['images'], [])
+        self.assertEqual(photo['sku_match'], ('resolved', 'https://example.org/cdn/1.jpg'))
+        self.assertEqual(photo['values']['title']['normalized'], 'Планировка')
+        self.assertEqual(photo['values']['image']['images'], [
+            {'source_url': 'https://example.org/cdn/1.jpg', 'status': 'candidate'}])
 
     def test_numeric_paging_and_long_links_inside_article_headers(self):
         long_url = PAGE + 'a' * 230

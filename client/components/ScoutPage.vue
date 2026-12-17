@@ -558,7 +558,8 @@ function openSystemSettings() {
                 <h2>{{ t("scout.design.sample") }}</h2>
               </header>
               <p v-if="!previewRows.length" class="scout-muted" role="status">
-                {{ t(run?.crawl?.auto_links ? "scout.design.auto.empty" : "scout.flow.previewEmpty") }}
+                {{ t(confirmationPlan?.crawl?.auto_clicks ? "scout.design.auto.dynamicEmpty" :
+                  run?.crawl?.auto_links ? "scout.design.auto.empty" : "scout.flow.previewEmpty") }}
               </p>
               <template v-else>
                 <p class="scout-muted small">
@@ -593,7 +594,7 @@ function openSystemSettings() {
             </button>
             <button
               v-if="
-                run?.status === 'awaiting_confirmation' && previewRows.length
+                run?.status === 'awaiting_confirmation' && (previewRows.length || canConfirm)
               "
               type="button"
               class="btn btn-primary"

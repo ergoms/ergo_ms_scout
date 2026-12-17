@@ -3,9 +3,11 @@
 import gzip
 import os
 import threading
+from base64 import b64decode
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from time import sleep
+from unittest import skipUnless
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -39,6 +41,17 @@ def _site(port_holder):
         def do_GET(self):
             host = self.headers.get('Host')
             path = self.path.split('?', 1)[0]
+            if path in ('/dynamic-list', '/dynamic-more', '/dynamic-blocked', '/dynamic-skip.png'):
+                Handler.hits[path] = Handler.hits.get(path, 0) + 1
+            if path == '/floor.png':
+                Handler.hits[path] = Handler.hits.get(path, 0) + 1
+                body = b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR42mNgAAAAAgAB5Sfe/AAAAABJRU5ErkJggg==')
+                self.send_response(200)
+                self.send_header('Content-Type', 'image/png')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path == '/missing.xml':
                 self.send_response(404)
                 self.end_headers()
@@ -130,6 +143,46 @@ def _site(port_holder):
 
 
 def _body(path, host):
+    if path == '/dynamic-list':
+        return '''<html><body><main><a href="/detail/1">One</a></main>
+            <img src="/dynamic-skip.png"><button>Показать ещё</button>
+            <script>
+            let i = 1;
+            document.querySelector("button").onclick = async function () {
+                i++;
+                const list = document.querySelector("main");
+                if (i === 2) {
+                    fetch('/dynamic-blocked', {method:'POST'}).catch(() => {});
+                    list.innerHTML = await (await fetch('/dynamic-more')).text();
+                } else {
+                    list.innerHTML = '<a href="/detail/3">Three</a>';
+                }
+            }
+            </script></body></html>'''
+    if path == '/dynamic-more':
+        return '<a href="/detail/2">Two</a>'
+    if path == '/dynamic-gate':
+        return '''<html><body><a href="/private">Before</a><button>Next</button>
+            <script>document.querySelector("button").onclick = () => {
+                document.body.textContent = "Verify you are human. Rotate the image.";
+            }</script></body></html>'''
+    if path == '/auto-images':
+        return '<a href="/details/photo">Квартира</a><img src="/floor.png" alt="Планировка">'
+    if path == '/auto-limit':
+        return '<a href="/details/limit">More</a><img src="/floor.png?a"><img src="/floor.png?b" alt="Original">'
+    if path == '/details/limit':
+        return '<img src="/floor.png?b" alt="Duplicate">'
+    if path == '/details/photo':
+        return ('<img data-src="/floor.png" alt="Планировка"><img src="/logo.jpg" alt="Логотип">'
+                '<img src="/limit.png" alt="Планировка 2">')
+    if path.startswith('/auto-series/'):
+        page = int(path.rsplit('/', 1)[-1])
+        next_page = f'/auto-series/{page + 1}'
+        more = (f'<button data-href="{next_page}">Дальше</button>' if page % 2 else
+                f'<a href="{next_page}" rel="next">Next</a>')
+        return (f'<html><body><a href="/detail/{page}">Row {page}</a>'
+                f'<a href="/detail/1?utm_source=repeat">Row 1</a>{more}'
+                '<a rel="next" href="/auto-series/1">First</a></body></html>')
     if path in ('/large-html', '/large-html/item'):
         content = '<h1>Item</h1>'
         if path == '/large-html':
@@ -229,6 +282,106 @@ class CrawlTests(TestCase):
         publish_ready(str(run.public_id))
         run.refresh_from_db()
         return run
+
+    def test_auto_series_keeps_depth_and_stops_at_page_budget(self):
+        size = int(os.environ.get('SCOUT_TEST_SERIES_PAGES', '6'))
+        self.assertTrue(2 <= size <= 10000)
+        job = create_job(user_public_id=self.user.public_id, title='Пагинация',
+                         seed_urls=[self.origin + '/auto-series/1'], fields=None,
+                         crawl={'mode': 'site', 'auto_links': 'catalog', 'auto_pagination': True,
+                                'max_depth': 1, 'max_pages': size, 'max_seconds': 3600})
+        run = explore_job(job=job, user_public_id=self.user.public_id)
+        publish_ready(str(run.public_id))
+        self.assertEqual(run.snapshots.count(), 1)
+        self.assertEqual(len(preview_rows(run)), 1)
+        approve_run(run=run, user_public_id=self.user.public_id)
+        run = start_run(run=run)
+        for _ in range(size):
+            publish_ready(str(run.public_id))
+            run.refresh_from_db()
+            if run.status != RUN_RUNNING:
+                break
+        self.assertEqual(run.status, RUN_COMPLETED)
+        self.assertEqual(run.stop_reason, 'max_pages')
+        self.assertEqual(run.snapshots.count(), size)
+        self.assertEqual(run.crawl_urls.filter(state='done', depth=0).count(), size)
+        self.assertCountEqual([row.values['url']['normalized'] for row in run.records.all()],
+                              [f'{self.origin}/detail/{n}' for n in range(1, size + 1)])
+
+    def test_auto_images_download_after_approval_once_across_pages(self):
+        job = create_job(user_public_id=self.user.public_id, title='Планировки',
+                         seed_urls=[self.origin + '/auto-images'], fields=None,
+                         crawl={'mode': 'site', 'auto_links': 'follow', 'auto_images': True,
+                                'auto_image_filter': 'планировк', 'auto_max_images': 1, 'parallel_fetch': 1})
+        run = explore_job(job=job, user_public_id=self.user.public_id)
+        publish_ready(str(run.public_id))
+        self.assertEqual(len(preview_rows(run)), 2)
+        approve_run(run=run, user_public_id=self.user.public_id)
+        self.assertEqual(self.server.RequestHandlerClass.hits.get('/floor.png', 0), 0)
+        run = start_run(run=run)
+        publish_ready(str(run.public_id))
+        run.refresh_from_db()
+        self.assertEqual(run.status, RUN_COMPLETED)
+        self.assertEqual(self.server.RequestHandlerClass.hits['/floor.png'], 1)
+        self.assertEqual(run.snapshots.count(), 2)
+        saved = run.images.get()
+        self.assertEqual(saved.source_url, self.origin + '/floor.png')
+        self.assertTrue(bytes(saved.body).startswith(b'\x89PNG'))
+        rows = {r.values['url']['normalized']: r.values['image']['images'] for r in run.records.all()}
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows[saved.source_url][0]['public_id'], str(saved.public_id))
+        self.assertEqual(rows[self.origin + '/limit.png'][0]['status'], 'limit')
+
+    def test_auto_image_saved_later_updates_first_observation(self):
+        self.enterContext(patch('modules.scout.api.services.run_images.MAX_PAGE_REQUESTS', 1))
+        job = create_job(user_public_id=self.user.public_id, title='Повторы',
+                         seed_urls=[self.origin + '/auto-limit'], fields=None,
+                         crawl={'mode': 'site', 'auto_links': 'follow', 'auto_images': True, 'parallel_fetch': 1})
+        run = explore_job(job=job, user_public_id=self.user.public_id)
+        publish_ready(str(run.public_id))
+        approve_run(run=run, user_public_id=self.user.public_id)
+        run = start_run(run=run)
+        publish_ready(str(run.public_id))
+        self.assertEqual(run.images.count(), 2)
+        record = run.records.get(values__title__normalized='Original')
+        self.assertEqual(record.values['image']['images'][0]['status'], 'saved')
+
+    @skipUnless(os.environ.get('SCOUT_TEST_BROWSER') == '1', 'Нужны Playwright и Chromium')
+    def test_auto_browser_clicks_after_approval(self):
+        job = create_job(user_public_id=self.user.public_id, title='Кнопка',
+                         seed_urls=[self.origin + '/dynamic-list'], fields=None,
+                         crawl={'mode': 'site', 'auto_links': 'catalog', 'auto_clicks': 5})
+        run = explore_job(job=job, user_public_id=self.user.public_id)
+        publish_ready(str(run.public_id))
+        self.assertEqual(len(preview_rows(run)), 1)
+        hits = self.server.RequestHandlerClass.hits
+        self.assertNotIn('/dynamic-more', hits)
+        approve_run(run=run, user_public_id=self.user.public_id)
+        run = start_run(run=run)
+        publish_ready(str(run.public_id))
+        run.refresh_from_db()
+        self.assertEqual(run.status, RUN_COMPLETED, list(run.tasks.values_list('error_code', 'error_message')))
+        self.assertEqual(hits['/dynamic-list'], 2)
+        self.assertEqual(hits.get('/dynamic-more'), 1)
+        self.assertNotIn('/dynamic-skip.png', hits)
+        self.assertNotIn('/dynamic-blocked', hits)
+        self.assertCountEqual([row.values['url']['normalized'] for row in run.records.all()],
+                              [f'{self.origin}/detail/{n}' for n in (1, 2, 3)])
+
+    @skipUnless(os.environ.get('SCOUT_TEST_BROWSER') == '1', 'Нужны Playwright и Chromium')
+    def test_auto_browser_stops_at_challenge(self):
+        job = create_job(user_public_id=self.user.public_id, title='Проверка',
+                         seed_urls=[self.origin + '/dynamic-gate'], fields=None,
+                         crawl={'mode': 'site', 'auto_links': 'follow', 'auto_clicks': 2})
+        run = explore_job(job=job, user_public_id=self.user.public_id)
+        publish_ready(str(run.public_id))
+        approve_run(run=run, user_public_id=self.user.public_id)
+        run = start_run(run=run)
+        publish_ready(str(run.public_id))
+        run.refresh_from_db()
+        self.assertEqual(run.stop_reason, 'captcha_required')
+        self.assertFalse(run.records.exists())
+        self.assertFalse(run.crawl_urls.filter(normalized_url=self.origin + '/private').exists())
 
     def _open(self, path, **crawl):
         run = self._crawl(path, **crawl)

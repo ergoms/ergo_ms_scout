@@ -127,12 +127,20 @@ apiClient.patch = async (url, body) => {
     revision: {
       ...clone(body),
       ...(body.crawl?.auto_links ? {
-        record: { kind: 'xpath', selector: '//a[@href]' },
-        fields: ['title', 'url'].map((name, i) => ({
-          name, kind: 'xpath', selector: i ? './@href' : '.', scope: 'record', many: false,
+        record: { kind: 'xpath', selector: body.crawl.auto_images ? '//a[@href] | //img' : '//a[@href]' },
+        fields: (body.crawl.auto_images
+          ? [['title', 'self::a | self::img/@alt'], ['url', 'self::a/@href | self::img/@src'], ['image', 'self::img']]
+          : [['title', '.'], ['url', './@href']]
+        ).map(([name, selector]) => ({
+          name, kind: 'xpath', selector, scope: 'record', many: false,
+          ...(name === 'image' ? { value_source: 'image' } : {}),
         })),
         identity: { kind: 'field', field: 'url', namespace: 'auto_links' },
-        crawl: { ...body.crawl, allowed_hosts: [new URL(body.seed_urls[0]).hostname] },
+        crawl: { ...body.crawl, allowed_hosts: [new URL(body.seed_urls[0]).hostname],
+          ...(body.crawl.auto_images ? {
+            auto_max_image_bytes: Math.min(1024 ** 3, Math.max(64 * 1024 ** 2, body.crawl.auto_max_images * 256 * 1024)),
+          } : {}),
+        },
       } : {}),
       limits,
       public_id: 'fixture-revision',
@@ -154,7 +162,7 @@ apiClient.post = async (url, body) => {
       status: fixture.deferPreview ? 'exploring' : 'awaiting_confirmation',
       record_count: 0,
       snapshot_count: 1,
-      preview: rows(3, true),
+        preview: fixture.emptyAutoPreview ? [] : rows(3, true),
       tasks: [],
       events: [],
       journal: [],

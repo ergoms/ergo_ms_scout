@@ -298,6 +298,8 @@ def _ensure_extract_tasks(run: Run) -> None:
 
 
 def _bind_proxy(plan, revision_id, owner):
+    if revision_id and plan['crawl'].get('auto_clicks'):
+        raise ScoutError('invalid', _('Браузерные нажатия доступны только при прямом подключении'), path='/crawl/auto_clicks')
     revision_id = validate_revision(revision_id, owner, lock=True)
     if revision_id is not None:
         from .proxy_http import proxy_target_allowed

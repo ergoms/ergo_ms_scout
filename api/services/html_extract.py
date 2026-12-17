@@ -66,7 +66,7 @@ def extract_html(body: bytes, rules: list[dict], record=None, content_type: str 
         if keyed:
             if auto_crawl and auto_crawl.get('auto_links'):
                 # Адрес уже проверен при отборе ссылок. Ограничение для коротких SKU здесь неприменимо.
-                sku_match = ('resolved', node.get('href'))
+                sku_match = ('resolved', node.get('src' if node.tag == 'img' else 'href'))
             else:
                 sku_match = (('resolved', identity_url) if identity_url else ('invalid', None)) if identity_url is not None else next(
                     cell['sku_match'] for cell in shared + relative_cells if 'sku_match' in cell)
