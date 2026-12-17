@@ -66,6 +66,12 @@ FIELDS = [
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         body = DATA001_FIXTURE if self.path == '/data001/items/1' else FIXTURE
+        if self.path.startswith('/catalog'):
+            body = (b'<a href="/detail/a?utm_source=ad">A</a><a href="/detail/b">B</a>'
+                    b'<a href="/catalog?page=2" rel="next">Next</a>' if '?' not in self.path else
+                    b'<a href="/detail/a">A</a><a href="/detail/c">C</a>')
+        if self.path == '/detail/a':
+            body = b'<a href="/other/related">Related</a>'
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
@@ -180,6 +186,41 @@ class FlowTests(TestCase):
             fields=FIELDS,
             record=RECORD,
         )
+
+    @override_settings(SCOUT_AI_ENABLED=False)
+    def test_auto_catalog_preview_and_confirmed_collection(self):
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        root = self.url.removesuffix('/cards')
+        for action in ('catalog', 'follow'):
+            created = client.post('/api/scout/jobs/', {
+                'seed_urls': [root + '/catalog'], 'crawl': {'mode': 'site', 'auto_links': action},
+            }, format='json')
+            self.assertEqual(created.status_code, 201, created.data)
+            job_id = created.data['public_id']
+            explored = client.post(f'/api/scout/jobs/{job_id}/explore/', {}, format='json')
+            self.assertEqual(explored.status_code, 202, explored.data)
+            run_id = explored.data['public_id']
+            path = f'/api/scout/runs/{run_id}/'
+            publish_ready(run_id)
+            run = Run.objects.get(public_id=run_id)
+            self.assertEqual(run.snapshots.count(), 1)
+            self.assertFalse(run.records.exists())
+            preview = client.get(path, {'value_format': 'typed_v1'}).data['preview']
+            self.assertCountEqual([row['values']['url']['normalized'] for row in preview],
+                                  [root + '/detail/a', root + '/detail/b'])
+            self.assertEqual(client.post(path + 'approve/', {}, format='json').status_code, 200)
+            self.assertEqual(client.post(path + 'start/', {}, format='json').status_code, 202)
+            publish_ready(run_id)
+            run.refresh_from_db()
+            self.assertEqual(run.status, RUN_COMPLETED)
+            expected = ['/detail/a', '/detail/b', '/detail/c']
+            if action == 'follow':
+                expected.append('/other/related')
+            else:
+                self.assertEqual(run.snapshots.count(), 2)
+            self.assertCountEqual([r.values['url']['normalized'] for r in run.records.all()],
+                                  [root + suffix for suffix in expected])
 
     def _plan_suggestion_input(self, **snapshot_overrides):
         snapshot = VisualSnapshot.objects.create(**{

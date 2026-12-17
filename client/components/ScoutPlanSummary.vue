@@ -66,6 +66,29 @@ const fieldColumns = computed(() => [
           <dt>{{ t('scout.workspace.collectionBounds') }}</dt>
           <dd>{{ bounds }}</dd>
         </div>
+        <div v-if="plan.crawl?.auto_links">
+          <dt>{{ t('scout.design.auto.scope') }}</dt>
+          <dd>{{ t('scout.design.auto.' + plan.crawl.auto_links) }}</dd>
+          <dd v-if="plan.crawl.auto_pagination">{{ t('scout.design.auto.pagination') }}</dd>
+        </div>
+        <div v-if="plan.crawl?.auto_clicks">
+          <dt>{{ t('scout.design.auto.clicks') }}</dt>
+          <dd>{{ plan.crawl.auto_clicks }}</dd>
+          <dd>{{ t('scout.design.auto.browser') }}</dd>
+        </div>
+        <div v-if="plan.crawl?.auto_images">
+          <dt>{{ t('scout.design.auto.imageCount') }}</dt>
+          <dd>{{ plan.crawl.auto_max_images }} · {{ plan.crawl.auto_max_image_bytes / 1048576 }} MiB</dd>
+          <dd>{{ t('scout.design.auto.imageHint') }}</dd>
+        </div>
+        <div v-if="plan.crawl?.auto_image_filter">
+          <dt>{{ t('scout.design.auto.imageFilter') }}</dt>
+          <dd>{{ plan.crawl.auto_image_filter }}</dd>
+        </div>
+        <div v-if="plan.crawl?.auto_filter">
+          <dt>{{ t('scout.design.auto.filter') }}</dt>
+          <dd>{{ plan.crawl.auto_filter }}</dd>
+        </div>
         <div class="scout-confirmation__wide" v-if="plan.crawl?.mode === 'site'">
           <dt class="visually-hidden">{{ t('scout.workspace.collectionBounds') }}</dt>
           <dd><ScoutCrawlSummary :run="{ crawl: plan.crawl }" plan-details /></dd>

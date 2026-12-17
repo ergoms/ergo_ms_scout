@@ -1,5 +1,5 @@
 <script setup>
-import { CodeXml, MousePointer2, Sparkles } from "@lucide/vue";
+import { CodeXml, MousePointer2, Network, Sparkles } from "@lucide/vue";
 import { useAppI18n } from "@/i18n/useAppI18n.js";
 
 const mode = defineModel({ type: String, default: "manual" });
@@ -10,6 +10,7 @@ const modes = [
   { id: "manual", icon: CodeXml },
   { id: "visual", icon: MousePointer2 },
   { id: "ai", icon: Sparkles },
+  { id: "auto", icon: Network },
 ];
 
 function open(id) {

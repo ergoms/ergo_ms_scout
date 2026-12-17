@@ -18,6 +18,7 @@ import ScoutRecordsTable from "./ScoutRecordsTable.vue";
 import ScoutRuleEditor from "./ScoutRuleEditor.vue";
 import ScoutPlanOptions from "./ScoutPlanOptions.vue";
 import ScoutAiEditor from "./ScoutAiEditor.vue";
+import ScoutAutoEditor from "./ScoutAutoEditor.vue";
 import ScoutVisualEditor from "./ScoutVisualEditor.vue";
 import ScoutSchedulePanel from "./ScoutSchedulePanel.vue";
 import ScoutCrawlSummary from "./ScoutCrawlSummary.vue";
@@ -190,6 +191,12 @@ const header = computed(() => {
     };
   }
   if (stage.value === "source") {
+    if (mode.value === "auto") {
+      return {
+        title: t("scout.design.auto.heading"),
+        subtitle: t("scout.design.auto.hint"),
+      };
+    }
     if (mode.value === "visual") {
       return {
         title: t("scout.design.visual"),
@@ -409,6 +416,10 @@ function openSystemSettings() {
     <div v-if="pageError" class="alert alert-danger" role="alert">
       {{ pageError }}
     </div>
+    <div v-if="['captcha_required', 'yandex_captcha', 'cloudflare_challenge'].includes(run?.stop_reason)"
+      class="alert alert-warning" role="alert">
+      {{ t("scout.design.auto.blocked") }}
+    </div>
     <div
       v-if="connectionLost"
       class="alert alert-warning scout-alert-actions"
@@ -494,6 +505,14 @@ function openSystemSettings() {
               </button>
             </div>
           </template>
+          <ScoutAutoEditor
+            v-else-if="mode === 'auto'"
+            v-model="form"
+            :disabled="loading"
+            :url-error="errors.url"
+            @preview="checkPage"
+            @back="resetMode"
+          />
           <ScoutAiEditor
             v-else
             v-model="form"
@@ -504,7 +523,7 @@ function openSystemSettings() {
             @proposal="aiProposal = $event"
           />
           <ScoutPlanOptions
-            v-if="mode !== 'manual'"
+            v-if="mode !== 'manual' && mode !== 'auto'"
             v-model="form"
             :disabled="loading"
           />
@@ -541,7 +560,8 @@ function openSystemSettings() {
                 <h2>{{ t("scout.design.sample") }}</h2>
               </header>
               <p v-if="!previewRows.length" class="scout-muted" role="status">
-                {{ t("scout.flow.previewEmpty") }}
+                {{ t(confirmationPlan?.crawl?.auto_clicks ? "scout.design.auto.dynamicEmpty" :
+                  run?.crawl?.auto_links ? "scout.design.auto.empty" : "scout.flow.previewEmpty") }}
               </p>
               <template v-else>
                 <p class="scout-muted small">
@@ -576,7 +596,7 @@ function openSystemSettings() {
             </button>
             <button
               v-if="
-                run?.status === 'awaiting_confirmation' && previewRows.length
+                run?.status === 'awaiting_confirmation' && (previewRows.length || canConfirm)
               "
               type="button"
               class="btn btn-primary"

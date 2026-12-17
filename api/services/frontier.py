@@ -26,7 +26,7 @@ from .constants import (
     TASK_RETRY_WAIT,
     TASK_SUCCEEDED,
 )
-from .page_links import iter_hrefs
+from .page_links import link_groups
 from .page_types import matching_page_types
 from .fetch_failures import STOP_FETCH_FAILURES
 from .url_norm import host_allowed, resolve_url, rules_match, url_key
@@ -103,9 +103,16 @@ def discover(run: Run, snapshot: PageSnapshot, body: bytes) -> None:
     ).first()
     depth = 0 if parent is None else parent.depth + 1
     page = snapshot.final_url or snapshot.source_url
-    hrefs, base = iter_hrefs(body, snapshot.content_type, snapshot.charset, page)
-    for offset in range(0, len(hrefs), _DISCOVERY_BATCH_SIZE):
-        _register_urls(run, crawl, hrefs[offset:offset + _DISCOVERY_BATCH_SIZE], base=base, depth=depth, parent=parent)
+    pages, links, base = link_groups(body, snapshot.content_type, snapshot.charset, page, crawl=crawl)
+    # При нулевой глубине разрешены только стартовые адреса, даже в автообходе.
+    if pages and crawl.get('auto_pagination') and crawl['max_depth'] > 0:
+        groups = ((pages, parent.depth if parent else 0), (links, depth))
+    else:
+        groups = ((pages + links, depth),)
+    for hrefs, link_depth in groups:
+        for offset in range(0, len(hrefs), _DISCOVERY_BATCH_SIZE):
+            _register_urls(run, crawl, hrefs[offset:offset + _DISCOVERY_BATCH_SIZE],
+                           base=base, depth=link_depth, parent=parent)
 
 
 def _register_urls(run, crawl, urls, *, base, depth, parent):
@@ -267,7 +274,9 @@ def _link_rejection(crawl: dict, normalized: str, depth: int) -> str | None:
 def _attach_or_fetch(run: Run, row: CrawlURL) -> None:
     crawl = _config(run)
     snapshot = PageSnapshot.objects.filter(run=run, source_url=row.normalized_url).first()
-    if snapshot is not None and crawl.get('visit') and snapshot.final_url not in ('', snapshot.source_url):
+    if snapshot is not None and (crawl.get('auto_clicks') or (
+            crawl.get('visit') and snapshot.final_url not in ('', snapshot.source_url))):
+        # Нажатия в браузере разрешены только после подтверждения плана.
         # Предпросмотр не применяет visit, а снимок хранит только последний адрес редиректа.
         # Основная загрузка заново проверит все переходы, сохранив попытки предпросмотра.
         key = f'fetch:{row.url_key}'

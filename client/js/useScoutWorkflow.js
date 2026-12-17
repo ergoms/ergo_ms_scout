@@ -7,7 +7,7 @@ import { confirmAction } from '@/js/utils/confirm.js'
 import { handleApiError, showError } from '@/js/utils/toast.js'
 import { downloadMediaFromResult } from '@/js/utils/mediaDownload.js'
 import { scoutEndpoints } from './endpoints.js'
-import { defaultCrawlLimits } from './crawlLimits.js'
+import { autoBudget, autoBudgetPayload, defaultCrawlLimits } from './crawlLimits.js'
 import {
   ACTIVE_STATUSES,
   EXPORTABLE_STATUSES,
@@ -22,6 +22,18 @@ function blankForm() {
   return {
     ...optionForm(),
     aiGoal: '',
+    autoLinks: 'follow',
+    autoFilter: '',
+    autoPages: 50,
+    autoDepth: 2,
+    autoPagination: true,
+    autoDynamic: false,
+    autoClicks: 5,
+    autoImages: false,
+    autoImageFilter: '',
+    autoMaxImages: 100,
+    autoBudget: {},
+    autoHosts: '',
     title: '',
     url: '',
     recordMode: 'page',
@@ -41,12 +53,19 @@ function updateFirst(items = [], first) {
   return [...(first ? [first] : []), ...items.slice(1)]
 }
 
+function explicitHosts(revision) {
+  const hosts = revision.crawl?.allowed_hosts || []
+  const seed = revision.seed_urls?.[0]
+  if (hosts.length === 1 && validSource(seed) && new URL(seed).hostname === hosts[0]) return ''
+  return hosts.join(', ')
+}
+
 export function useScoutWorkflow() {
   const { t } = useAppI18n()
   const { state: query, patchState } = useRouteQueryState({
     job: { default: '' },
     run: { default: '' },
-    mode: { default: 'manual', enum: ['manual', 'visual', 'ai'] },
+    mode: { default: 'manual', enum: ['manual', 'visual', 'ai', 'auto'] },
   })
   const form = ref(blankForm())
   const run = ref(null)
@@ -84,11 +103,39 @@ export function useScoutWorkflow() {
   let draftVersion = 0
   let applyingJob = false
 
-  function payload() {
+  function payload(auto = mode.value === 'auto') {
     const f = form.value
+    if (auto) {
+      return {
+        title: f.title.trim(),
+        seed_urls: [f.url.trim()],
+        proxy_profile_revision_public_id: f.proxyRevision || null,
+        crawl: {
+          mode: 'site',
+          auto_links: f.autoLinks,
+          ...(f.autoPagination ? { auto_pagination: true } : {}),
+          ...(f.autoDynamic && Number(f.autoDepth) > 0 ? { auto_clicks: Number(f.autoClicks) } : {}),
+          ...(f.autoImages ? {
+            auto_images: true,
+            auto_image_filter: f.autoImageFilter.trim(),
+            auto_max_images: Number(f.autoMaxImages),
+          } : {}),
+          ...autoBudgetPayload(f.autoPages, f.autoBudget),
+          auto_filter: f.autoFilter.trim(),
+          allowed_hosts: f.autoHosts.split(',').map((host) => host.trim()).filter(Boolean),
+          max_pages: Number(f.autoPages),
+          max_depth: Number(f.autoDepth),
+          parallel_fetch: 1,
+          fetch_delay_ms: 400,
+        },
+      }
+    }
     const cards = f.recordMode === 'cards'
     const revision = draftBase.value || savedRevision.value
     const crawl = { ...revision?.crawl }
+    for (const key of Object.keys(crawl)) {
+      if (key.startsWith('auto_')) delete crawl[key]
+    }
     delete crawl.page_types
     delete crawl.sitemap_url
     delete crawl.sitemap_from_robots
@@ -155,7 +202,13 @@ export function useScoutWorkflow() {
       !connectionLost.value &&
       !returning.value &&
       planReady.value &&
-      previewRows.value.length > 0,
+      (previewRows.value.length > 0 ||
+        Boolean(
+          confirmationPlan.value?.crawl?.auto_clicks &&
+          Array.isArray(run.value?.preview) &&
+          run.value.snapshot_count > 0 &&
+          !run.value.error_summary
+        )),
   )
   const canExport = computed(
     () => records.value.length > 0 && EXPORTABLE_STATUSES.includes(run.value?.status),
@@ -198,6 +251,24 @@ export function useScoutWorkflow() {
       recordKind: revision.record?.kind === 'xpath' ? 'xpath' : 'css',
       recordSelector: revision.record?.selector || '',
       crawlMode: crawl.mode === 'site' ? 'site' : 'pages',
+      ...(crawl.auto_links ? {
+        autoLinks: crawl.auto_links,
+        autoFilter: crawl.auto_filter || '',
+        autoPages: crawl.max_pages,
+        autoDepth: crawl.max_depth,
+        autoPagination: !!crawl.auto_pagination,
+        autoDynamic: !!crawl.auto_clicks,
+        autoClicks: crawl.auto_clicks || 5,
+        autoImages: !!crawl.auto_images,
+        autoImageFilter: crawl.auto_image_filter || '',
+        autoMaxImages: crawl.auto_max_images || 100,
+        autoBudget: Object.fromEntries(
+          Object.entries(autoBudget(crawl.max_pages))
+            .filter(([name, value]) => crawl[name] != null && crawl[name] !== value)
+            .map(([name]) => [name, crawl[name]]),
+        ),
+        autoHosts: explicitHosts(revision),
+      } : {}),
       allowedHosts: Array.isArray(crawl.allowed_hosts) ? crawl.allowed_hosts.join(', ') : '',
       visitPrefix: crawl.visit?.[0]?.pattern || '',
       crawlDepth: crawl.max_depth ?? 2,
@@ -208,7 +279,7 @@ export function useScoutWorkflow() {
     errors.fields = form.value.fields.map(() => '')
     loadedJob.value = job.public_id
     savedRevision.value = revision
-    savedStamp.value = stamp.value
+    savedStamp.value = JSON.stringify(payload(Boolean(crawl.auto_links)))
     applyingJob = false
   }
 
@@ -244,6 +315,10 @@ export function useScoutWorkflow() {
       if (version !== draftVersion) {
         pageError.value = t('scout.workspace.draftKept')
         return
+      }
+      if (response.data.revision?.crawl?.auto_links && mode.value !== 'auto') {
+        await patchState({ mode: 'auto' })
+        if (disposed || request !== jobRequest || owner !== context || query.value.job !== publicId) return
       }
       applyJob(response.data)
       editorStep.value = 'source'
@@ -419,6 +494,7 @@ export function useScoutWorkflow() {
 
   function validate() {
     errors.url = validSource(form.value.url) ? '' : t('scout.flow.urlRequired')
+    if (mode.value === 'auto') return !errors.url
     errors.card =
       form.value.recordMode === 'cards' && !form.value.recordSelector.trim()
         ? t('scout.flow.cardRequired')
@@ -436,7 +512,7 @@ export function useScoutWorkflow() {
 
   async function checkPage() {
     if (
-      !['manual', 'visual'].includes(mode.value) ||
+      !['manual', 'visual', 'auto'].includes(mode.value) ||
       (mode.value === 'visual' && !visualPlanValid.value) ||
       loading.value ||
       !validate()

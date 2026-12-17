@@ -8,6 +8,7 @@ from urllib.parse import urldefrag, urlparse
 
 from django.utils.translation import gettext as _
 
+from .auto_links import auto_rules
 from .constants import CRAWL_LIMITS, DEFAULT_LIMITS, DROP_QUERY
 from .errors import ScoutError
 from .public_http import public_url_allowed
@@ -61,6 +62,12 @@ def normalize_plan(seed_urls, fields, limits=None, record=None, crawl=None, *, i
     if len(urls) > max_pages:
         raise ScoutError('invalid', _('В первой версии не больше %(count)s адресов') % {'count': max_pages})
 
+    if clean_crawl.get('auto_links'):
+        expected_record, expected_fields, expected_identity = auto_rules(images=clean_crawl.get('auto_images'))
+        if (len(urls) != 1 or record not in (None, expected_record) or fields not in (None, expected_fields)
+                or identity not in (IDENTITY_UNSET, expected_identity)):
+            raise ScoutError('invalid', _('Авто требует один адрес и стандартные поля ссылок'), path='/crawl/auto_links')
+        record, fields, identity = expected_record, expected_fields, expected_identity
     clean_record = _clean_record(record)
     clean_fields = []
     names = set()
@@ -182,20 +189,32 @@ def _clean_crawl(crawl, seed_urls) -> dict:
             if host and host not in found:
                 found.append(host)
         hosts = sorted(found)
+    # Новые границы рассчитаны на «Авто». Лимиты остальных планов не меняются.
+    auto = raw.get('auto_links') in ('follow', 'catalog')
+    pages = _clamp(raw.get('max_pages'), 1, 10_000 if auto else 200, CRAWL_LIMITS['max_pages'])
+    queue = max(CRAWL_LIMITS['frontier_cap'], 2 * pages) if auto else CRAWL_LIMITS['frontier_cap']
+    if 'auto_pagination' in raw and (not auto or not isinstance(raw['auto_pagination'], bool)):
+        raise ScoutError('invalid', _('Пагинация доступна только в режиме «Авто»'), path='/crawl/auto_pagination')
+    if 'auto_images' in raw and (not auto or not isinstance(raw['auto_images'], bool)):
+        raise ScoutError('invalid', _('Неверный режим сбора изображений'), path='/crawl/auto_images')
+    if 'auto_clicks' in raw and (not auto or type(raw['auto_clicks']) is not int or not 1 <= raw['auto_clicks'] <= 20):
+        raise ScoutError('invalid', _('Укажите от 1 до 20 нажатий в режиме «Авто»'), path='/crawl/auto_clicks')
+    if not raw.get('auto_images') and any(k in raw for k in ('auto_image_filter', 'auto_max_images', 'auto_max_image_bytes')):
+        raise ScoutError('invalid', _('Сначала включите сбор изображений'), path='/crawl/auto_images')
     result = {
         'mode': mode,
         'allowed_hosts': hosts,
         'visit': _clean_rules(raw.get('visit'), '/crawl/visit'),
         'extract_on': _clean_rules(raw.get('extract_on'), '/crawl/extract_on'),
         'max_depth': _clamp(raw.get('max_depth'), 0, 5, CRAWL_LIMITS['max_depth']),
-        'max_pages': _clamp(raw.get('max_pages'), 1, 200, CRAWL_LIMITS['max_pages']),
+        'max_pages': pages,
         'preview_pages': _clamp(raw.get('preview_pages'), 1, 5, CRAWL_LIMITS['preview_pages']),
-        'max_seconds': _clamp(raw.get('max_seconds'), 1, 3600, CRAWL_LIMITS['max_seconds']),
-        'frontier_cap': _clamp(raw.get('frontier_cap'), 1, 500, CRAWL_LIMITS['frontier_cap']),
+        'max_seconds': _clamp(raw.get('max_seconds'), 1, 43_200 if auto else 3600, CRAWL_LIMITS['max_seconds']),
+        'frontier_cap': _clamp(raw.get('frontier_cap'), 1, 20_000 if auto else 500, queue),
         'fetch_delay_ms': _clamp(raw.get('fetch_delay_ms'), 0, 5000, CRAWL_LIMITS['fetch_delay_ms']),
         'parallel_fetch': _clamp(raw.get('parallel_fetch'), 1, 4, CRAWL_LIMITS['parallel_fetch']),
         'max_total_bytes': _clamp(
-            raw.get('max_total_bytes'), 1, 50_000_000, CRAWL_LIMITS['max_total_bytes'],
+            raw.get('max_total_bytes'), 1, 1_000_000_000 if auto else 50_000_000, CRAWL_LIMITS['max_total_bytes'],
         ),
         'drop_query': list(drop_query),
     }
@@ -227,6 +246,33 @@ def _clean_crawl(crawl, seed_urls) -> dict:
         if mode != 'site' or result.get('sitemap_url'):
             raise ScoutError('invalid', _('Поиск через robots.txt требует режима site без явного sitemap_url'))
         result['sitemap_from_robots'] = True
+    if 'auto_links' in raw:
+        if (mode != 'site' or raw['auto_links'] not in ('catalog', 'follow')
+                or any(raw.get(k) for k in ('page_types', 'extract_on', 'visit', 'sitemap_url',
+                                             'sitemap_from_robots', 'preview_urls'))):
+            raise ScoutError('invalid', _('Неверные параметры автоматического обхода'), path='/crawl/auto_links')
+        pattern = raw.get('auto_filter', '')
+        if not isinstance(pattern, str) or len(pattern) > 300:
+            raise ScoutError('invalid', _('Фильтр ссылки должен быть строкой до 300 знаков'), path='/crawl/auto_filter')
+        result['auto_links'] = raw['auto_links']
+        if raw.get('auto_pagination'):
+            result['auto_pagination'] = True
+        if raw.get('auto_clicks'):
+            if not result['max_depth']:
+                raise ScoutError('invalid', _('Для нажатий нужна глубина от 1'), path='/crawl/max_depth')
+            result['auto_clicks'] = raw['auto_clicks']
+        if raw.get('auto_images'):
+            image_filter = raw.get('auto_image_filter', '')
+            if not isinstance(image_filter, str) or len(image_filter) > 300:
+                raise ScoutError('invalid', _('Фильтр изображения должен быть строкой до 300 знаков'),
+                                 path='/crawl/auto_image_filter')
+            count = _clamp(raw.get('auto_max_images'), 1, 10_000, 100)
+            result.update(auto_images=True, auto_max_images=count,
+                          auto_max_image_bytes=min(1024 ** 3, max(64 * 1024 ** 2, count * 256 * 1024)))
+            if image_filter.strip():
+                result['auto_image_filter'] = image_filter.strip()
+        if pattern.strip():
+            result['auto_filter'] = pattern.strip()
     return result
 
 

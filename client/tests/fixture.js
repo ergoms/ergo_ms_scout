@@ -66,7 +66,9 @@ const rows = (length = 25, preview = false) =>
     public_id: `record-${index + 1}`,
     values: {
       title: { raw: `Событие ${index + 1}`, normalized: `Событие ${index + 1}` },
-      count: { raw: 0, normalized: 0 },
+      ...(fixture.job?.revision?.crawl?.auto_links
+        ? { url: { raw: 'https://events.example/item/' + index, normalized: 'https://events.example/item/' + index } }
+        : { count: { raw: 0, normalized: 0 } }),
       ...imageCells(index, preview),
     },
     evidence: [
@@ -126,6 +128,22 @@ apiClient.patch = async (url, body) => {
     title: body.title,
     revision: {
       ...clone(body),
+      ...(body.crawl?.auto_links ? {
+        record: { kind: 'xpath', selector: body.crawl.auto_images ? '//a[@href] | //img' : '//a[@href]' },
+        fields: (body.crawl.auto_images
+          ? [['title', 'self::a | self::img/@alt'], ['url', 'self::a/@href | self::img/@src'], ['image', 'self::img']]
+          : [['title', '.'], ['url', './@href']]
+        ).map(([name, selector]) => ({
+          name, kind: 'xpath', selector, scope: 'record', many: false,
+          ...(name === 'image' ? { value_source: 'image' } : {}),
+        })),
+        identity: { kind: 'field', field: 'url', namespace: 'auto_links' },
+        crawl: { ...body.crawl, allowed_hosts: [new URL(body.seed_urls[0]).hostname],
+          ...(body.crawl.auto_images ? {
+            auto_max_image_bytes: Math.min(1024 ** 3, Math.max(64 * 1024 ** 2, body.crawl.auto_max_images * 256 * 1024)),
+          } : {}),
+        },
+      } : {}),
       limits,
       public_id: 'fixture-revision',
       plan_hash: 'fixture-plan',
@@ -147,7 +165,7 @@ apiClient.post = async (url, body) => {
       status: fixture.deferPreview ? 'exploring' : 'awaiting_confirmation',
       record_count: 0,
       snapshot_count: 1,
-      preview: rows(3, true),
+        preview: fixture.emptyAutoPreview ? [] : rows(3, true),
       tasks: [],
       events: [],
       journal: [],

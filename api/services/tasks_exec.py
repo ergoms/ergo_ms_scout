@@ -318,20 +318,33 @@ def _fetch(task: Task, token: int) -> None:
 
         fetch = fetch_proxy_html
         network_params.update(revision_id=revision_id, owner=task.run.user_public_id)
+    max_bytes = int(task.payload.get('byte_allowance') or limits['max_bytes'])
     result = fetch(
         task.payload['url'],
         timeout_seconds=timeout,
-        max_bytes=int(task.payload.get('byte_allowance') or limits['max_bytes']),
+        max_bytes=max_bytes,
         url_allowed=url_allowed,
         **network_params,
     )
+    if crawl.get('auto_clicks') and task.run.status != 'exploring':
+        from .dynamic_catalog import render_catalog
+
+        revision = task.run.job_revision
+        if (not revision.approved_plan_hash or revision.approved_plan_hash != revision.plan_hash
+                or revision.proxy_profile_revision_public_id):
+            raise FetchError('approval_required', 'Нужен подтверждённый план прямого подключения', retryable=False)
+        remaining = (task.lease_until - timezone.now()).total_seconds() - 2
+        if task.run.started_at:
+            remaining = min(remaining, crawl['max_seconds'] - (timezone.now() - task.run.started_at).total_seconds())
+        result = render_catalog(result, crawl, max_bytes=max_bytes, timeout=min(remaining, timeout))
     digest = hashlib.sha256(result['body']).hexdigest()
     charset = result.get('charset') or ''
     links_present = None
     if crawl.get('mode') == 'site':
         from .page_links import has_crawl_links
 
-        links_present = has_crawl_links(result['body'], result['content_type'], charset, result['final_url'])
+        links_present = has_crawl_links(result['body'], result['content_type'], charset, result['final_url'],
+                                        crawl=crawl)
 
     def write():
         from .frontier import completed_snapshot, note_fetch
@@ -407,6 +420,7 @@ def _extract(task: Task, token: int) -> None:
         content_type=snapshot.content_type,
         charset=snapshot.charset,
         source_url=snapshot.final_url or snapshot.source_url,
+        auto_crawl=crawl,
         require_match=has_types,
         **identity_extract_options(snapshot, revision),
     )
@@ -427,7 +441,7 @@ def _extract(task: Task, token: int) -> None:
     images = prepare_run_images(task, rows) if any(field.get('value_source') == 'image' for field in fields) else {}
 
     def write():
-        store_run_images(task.run_id, images)
+        store_run_images(task.run_id, images, crawl=crawl)
         if revision.identity:
             store_identity_rows(snapshot, revision, schema, rules, rows)
         else:

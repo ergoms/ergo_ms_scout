@@ -41,6 +41,23 @@ def raise_for_challenge(*, headers, url: str, body: bytes = b'', content_type: s
     # Обычный виджет на странице входа/каталога сам по себе не означает заглушку.
     if gate and any(_host(node.get('src', '')) == 'smartcaptcha.cloud.yandex.ru' for node in scripts):
         _raise('yandex_captcha')
+    # Не принимаем инструкцию из script, примера кода или страницы справки за саму проверку.
+    visible = ' '.join(' '.join(root.xpath(
+        '//body//text()[not(ancestor::script or ancestor::style or ancestor::template '
+        'or ancestor::noscript or ancestor::pre or ancestor::code or ancestor::article)]'
+    )).lower().split())
+    rotation = any(phrase in visible for phrase in (
+        'разверните картинку горизонтально', 'поверните изображение', 'поверните картинку',
+        'rotate the image', 'rotate the picture', 'turn the image upright',
+    ))
+    verification = any(phrase in visible for phrase in (
+        'пройдите проверку, чтобы получить доступ', 'а не с ботом', 'вы не робот',
+        'verify you are human', 'confirm you are human', 'verify that you are human',
+    ))
+    if rotation and (verification or gate):
+        _raise('captcha_required')
+    if not visible and root.xpath('//js-challenge-loader') and not root.xpath('//a[@href]'):
+        _raise('captcha_required')
     source_host = _host(url)
     for form in root.xpath('//form'):
         action = form.get('action', '')
