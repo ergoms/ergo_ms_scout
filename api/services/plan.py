@@ -8,6 +8,7 @@ from urllib.parse import urldefrag, urlparse
 
 from django.utils.translation import gettext as _
 
+from .auto_links import auto_rules
 from .constants import CRAWL_LIMITS, DEFAULT_LIMITS, DROP_QUERY
 from .errors import ScoutError
 from .public_http import public_url_allowed
@@ -61,6 +62,12 @@ def normalize_plan(seed_urls, fields, limits=None, record=None, crawl=None, *, i
     if len(urls) > max_pages:
         raise ScoutError('invalid', _('В первой версии не больше %(count)s адресов') % {'count': max_pages})
 
+    if clean_crawl.get('auto_links'):
+        expected_record, expected_fields, expected_identity = auto_rules()
+        if (len(urls) != 1 or record not in (None, expected_record) or fields not in (None, expected_fields)
+                or identity not in (IDENTITY_UNSET, expected_identity)):
+            raise ScoutError('invalid', _('Авто требует один адрес и стандартные поля ссылок'), path='/crawl/auto_links')
+        record, fields, identity = expected_record, expected_fields, expected_identity
     clean_record = _clean_record(record)
     clean_fields = []
     names = set()
@@ -227,6 +234,17 @@ def _clean_crawl(crawl, seed_urls) -> dict:
         if mode != 'site' or result.get('sitemap_url'):
             raise ScoutError('invalid', _('Поиск через robots.txt требует режима site без явного sitemap_url'))
         result['sitemap_from_robots'] = True
+    if 'auto_links' in raw:
+        if (mode != 'site' or raw['auto_links'] not in ('catalog', 'follow')
+                or any(raw.get(k) for k in ('page_types', 'extract_on', 'visit', 'sitemap_url',
+                                             'sitemap_from_robots', 'preview_urls'))):
+            raise ScoutError('invalid', _('Неверные параметры автоматического обхода'), path='/crawl/auto_links')
+        pattern = raw.get('auto_filter', '')
+        if not isinstance(pattern, str) or len(pattern) > 300:
+            raise ScoutError('invalid', _('Фильтр ссылки должен быть строкой до 300 знаков'), path='/crawl/auto_filter')
+        result['auto_links'] = raw['auto_links']
+        if pattern.strip():
+            result['auto_filter'] = pattern.strip()
     return result
 
 

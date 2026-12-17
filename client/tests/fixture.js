@@ -66,7 +66,9 @@ const rows = (length = 25, preview = false) =>
     public_id: `record-${index + 1}`,
     values: {
       title: { raw: `Событие ${index + 1}`, normalized: `Событие ${index + 1}` },
-      count: { raw: 0, normalized: 0 },
+      ...(fixture.job?.revision?.crawl?.auto_links
+        ? { url: { raw: 'https://events.example/item/' + index, normalized: 'https://events.example/item/' + index } }
+        : { count: { raw: 0, normalized: 0 } }),
       ...imageCells(index, preview),
     },
     evidence: [
@@ -124,6 +126,14 @@ apiClient.patch = async (url, body) => {
     title: body.title,
     revision: {
       ...clone(body),
+      ...(body.crawl?.auto_links ? {
+        record: { kind: 'xpath', selector: '//a[@href]' },
+        fields: ['title', 'url'].map((name, i) => ({
+          name, kind: 'xpath', selector: i ? './@href' : '.', scope: 'record', many: false,
+        })),
+        identity: { kind: 'field', field: 'url', namespace: 'auto_links' },
+        crawl: { ...body.crawl, allowed_hosts: [new URL(body.seed_urls[0]).hostname] },
+      } : {}),
       limits,
       public_id: 'fixture-revision',
       plan_hash: 'fixture-plan',

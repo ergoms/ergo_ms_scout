@@ -103,7 +103,7 @@ def discover(run: Run, snapshot: PageSnapshot, body: bytes) -> None:
     ).first()
     depth = 0 if parent is None else parent.depth + 1
     page = snapshot.final_url or snapshot.source_url
-    hrefs, base = iter_hrefs(body, snapshot.content_type, snapshot.charset, page)
+    hrefs, base = iter_hrefs(body, snapshot.content_type, snapshot.charset, page, crawl=crawl)
     for offset in range(0, len(hrefs), _DISCOVERY_BATCH_SIZE):
         _register_urls(run, crawl, hrefs[offset:offset + _DISCOVERY_BATCH_SIZE], base=base, depth=depth, parent=parent)
 

@@ -1,5 +1,20 @@
 export default {
   ru: {
+    auto: {
+      heading: "Поиск ссылок",
+      hint: "Укажите адрес каталога. Scout найдёт названия и ссылки без модели и ручных правил.",
+      start: "Стартовая страница",
+      scope: "Какие страницы открывать",
+      follow: "Каталог и найденные карточки",
+      catalog: "Только страницы каталога",
+      filter: "Фрагмент адреса для отбора ссылок (необязательно)",
+      details: "Как работает поиск",
+      bounds: "Scout собирает ссылки из HTML сайта и его поддоменов. Повторные адреса объединяются. Страницы выдачи со ссылкой «Дальше» обрабатываются первыми.",
+      limits: "Кнопки без ссылки и бесконечная прокрутка требуют загрузки через браузер. Предпросмотр проверяет только стартовую страницу.",
+      preview: "Найти ссылки",
+      empty: "Подходящих ссылок в HTML нет. Проверьте адрес и фильтр. Сайт может загружать каталог только через JavaScript.",
+      blocked: "Сайт запросил проверку человека. Scout остановил загрузку и не включил страницу проверки в результат. Уже собранные записи сохранены.",
+    },
     nav: {
       label: "Разделы Scout",
       job: "Задание",
@@ -15,6 +30,11 @@ export default {
     chooseMode: "Выберите, как задать правила сбора.",
     startsAfterReview: "Сбор начнётся после подтверждения",
     modes: {
+      auto: {
+        description: "Найдите ссылки и названия по одному адресу каталога.",
+        detail: "Работает без модели и селекторов.",
+        action: "Найти ссылки",
+      },
       manual: {
         description: "Укажите адрес и правила CSS или XPath.",
         detail: "Подходит, если вы знаете структуру страницы.",
@@ -90,6 +110,21 @@ export default {
     outsideSelection: "К способу работы",
   },
   en: {
+    auto: {
+      heading: "Link discovery",
+      hint: "Enter a catalog URL. Scout finds names and links without a model or manual rules.",
+      start: "Start page",
+      scope: "Pages to visit",
+      follow: "Catalog and linked pages",
+      catalog: "Catalog pages only",
+      filter: "URL fragment to match (optional)",
+      details: "How discovery works",
+      bounds: "Scout collects HTML links on the site and its subdomains. Duplicate addresses are merged. Next-page links are queued first.",
+      limits: "Buttons without links and infinite scrolling require a browser. The preview checks the start page only.",
+      preview: "Find links",
+      empty: "No matching HTML links. Check the URL and filter. The site may require JavaScript.",
+      blocked: "The site requires human verification. Scout stopped fetching and excluded the verification page. Earlier records are preserved.",
+    },
     nav: {
       label: "Scout sections",
       job: "Job",
@@ -104,6 +139,11 @@ export default {
     chooseMode: "Choose how to define the collection rules.",
     startsAfterReview: "Collection starts after confirmation",
     modes: {
+      auto: {
+        description: "Find links and titles from one catalog URL.",
+        detail: "No model or selectors required.",
+        action: "Find links",
+      },
       manual: {
         description: "Enter an address and CSS or XPath rules.",
         detail: "Use this if you know the page structure.",
@@ -176,6 +216,21 @@ export default {
     outsideSelection: "Back to methods",
   },
   fr: {
+    auto: {
+      heading: "Recherche de liens",
+      hint: "Indiquez l’adresse du catalogue. Scout trouve les noms et les liens sans modèle ni règles manuelles.",
+      start: "Page de départ",
+      scope: "Pages à visiter",
+      follow: "Catalogue et fiches liées",
+      catalog: "Pages du catalogue uniquement",
+      filter: "Fragment d’adresse à rechercher (facultatif)",
+      details: "Fonctionnement",
+      bounds: "Scout collecte les liens HTML du site et de ses sous-domaines. Les doublons sont regroupés. Les liens de pagination sont prioritaires.",
+      limits: "Les boutons sans lien et le défilement infini nécessitent un navigateur. L’aperçu vérifie uniquement la page initiale.",
+      preview: "Rechercher les liens",
+      empty: "Aucun lien HTML correspondant. Vérifiez l’adresse et le filtre. Le site peut nécessiter JavaScript.",
+      blocked: "Le site demande une vérification humaine. Scout a arrêté la collecte et exclu cette page. Les données déjà collectées sont conservées.",
+    },
     nav: {
       label: "Rubriques de Scout",
       job: "Tâche",
@@ -191,6 +246,11 @@ export default {
     chooseMode: "Choisissez comment définir les règles de collecte.",
     startsAfterReview: "La collecte démarre après confirmation",
     modes: {
+      auto: {
+        description: "Trouvez les liens et les titres à partir d’une adresse.",
+        detail: "Sans modèle ni sélecteurs.",
+        action: "Rechercher les liens",
+      },
       manual: {
         description: "Indiquez une adresse et des règles CSS ou XPath.",
         detail: "Adapté si vous connaissez la structure de la page.",

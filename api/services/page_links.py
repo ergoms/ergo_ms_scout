@@ -1,10 +1,9 @@
 """Ссылки со сохранённой страницы. Скачивание и записи здесь не делаются."""
 
-from urllib.parse import urljoin, urlsplit
-
 from lxml import html as lxml_html
 from lxml.etree import LxmlError
 
+from .auto_links import document_base, find_links
 from .html_extract import decode_html
 
 
@@ -16,18 +15,15 @@ def has_crawl_links(body: bytes, content_type: str, charset: str, page_url: str)
     return bool(hrefs)
 
 
-def iter_hrefs(body: bytes, content_type: str, charset: str, page_url: str) -> tuple[list[str], str]:
+def iter_hrefs(body: bytes, content_type: str, charset: str, page_url: str, *, crawl=None) -> tuple[list[str], str]:
     root = lxml_html.fromstring(decode_html(body, content_type, charset))
-    base = page_url
-    bases = root.xpath('//base[@href]')
-    if bases and (href := bases[0].get('href')):
-        try:
-            candidate = urljoin(page_url, href)
-            target = urlsplit(candidate)
-            if target.scheme in ('http', 'https') and target.hostname and target.port != 0:
-                base = candidate
-        except ValueError:
-            pass
+    if crawl and crawl.get('auto_links'):
+        pages, items = find_links(root, page_url, crawl)
+        links = list(pages)
+        if crawl['auto_links'] == 'follow':
+            links.extend(items)
+        return links, page_url
+    base = document_base(root, page_url)
     hrefs = []
     for element in root.xpath('//a[@href]'):
         hrefs.append(element.get('href') or '')

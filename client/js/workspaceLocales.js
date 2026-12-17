@@ -19,7 +19,7 @@ export default {
       result: 'Результат',
     },
     leads: {
-      mode: 'Три способа подготовить единый план сбора',
+      mode: 'Четыре способа подготовить план сбора',
       source: 'Укажите источник, поля и правила извлечения',
       preview: 'Проверьте найденные значения до запуска',
       confirm: 'Проверьте и подтвердите конкретный план',
@@ -27,6 +27,7 @@ export default {
       result: 'Проверьте записи и сохраните результат',
     },
     modes: {
+      auto: { title: 'Авто' },
       manual: {
         title: 'Вручную',
         description:
@@ -168,7 +169,7 @@ export default {
       result: 'Result',
     },
     leads: {
-      mode: 'Three ways to prepare one collection plan',
+      mode: 'Four ways to prepare a collection plan',
       source: 'Define the source, fields and extraction rules',
       preview: 'Review the extracted values before starting',
       confirm: 'Review and confirm this specific plan',
@@ -176,6 +177,7 @@ export default {
       result: 'Review records and download the result',
     },
     modes: {
+      auto: { title: 'Auto' },
       manual: {
         title: 'Manual rules',
         description:
@@ -311,7 +313,7 @@ export default {
       result: 'Résultat',
     },
     leads: {
-      mode: 'Trois façons de préparer un plan commun',
+      mode: 'Quatre façons de préparer un plan de collecte',
       source: 'Définissez la source, les champs et les règles',
       preview: 'Vérifiez les valeurs avant le démarrage',
       confirm: 'Vérifiez et confirmez ce plan précis',
@@ -319,6 +321,7 @@ export default {
       result: 'Vérifiez les enregistrements et téléchargez le résultat',
     },
     modes: {
+      auto: { title: 'Auto' },
       manual: {
         title: 'Règles manuelles',
         description:

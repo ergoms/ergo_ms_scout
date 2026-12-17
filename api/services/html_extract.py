@@ -9,6 +9,7 @@ from lxml import html as lxml_html
 from lxml.etree import XPathError, _Comment, _ProcessingInstruction
 
 from ..contracts.envelope import PROTOCOL_VERSION, build_extract_request
+from .auto_links import link_records
 from .constants import EXTRACTOR_ID, EXTRACTOR_VERSION, FIELD_TEXT_LIMIT
 from .errors import ScoutError
 from .image_sources import image_source
@@ -25,12 +26,13 @@ _XML_ENCODING = re.compile(r'\bencoding\s*=\s*["\']([A-Za-z0-9._-]+)["\']')
 
 def extract_html(body: bytes, rules: list[dict], record=None, content_type: str = '', charset: str = '',
                  *, require_match: bool = False, sku_field: str | None = None,
-                 identity_url: str | None = None, source_url: str = '') -> list[dict]:
+                 identity_url: str | None = None, source_url: str = '', auto_crawl=None) -> list[dict]:
     request = build_extract_request(rules)
     if request['protocol_version'] != PROTOCOL_VERSION:
         raise ScoutError('bad_contract', 'protocol')
     root = _parse(body, content_type, charset)
-    containers = _containers(root, record)
+    containers = (link_records(root, source_url, auto_crawl)
+                  if auto_crawl and auto_crawl.get('auto_links') else _containers(root, record))
     if containers is None:
         page_rules = list(rules)
         record_rules = []
@@ -62,8 +64,12 @@ def extract_html(body: bytes, rules: list[dict], record=None, content_type: str 
         if require_match and not evidence:
             continue
         if keyed:
-            sku_match = (('resolved', identity_url) if identity_url else ('invalid', None)) if identity_url is not None else next(
-                cell['sku_match'] for cell in shared + relative_cells if 'sku_match' in cell)
+            if auto_crawl and auto_crawl.get('auto_links'):
+                # Адрес уже проверен при отборе ссылок. Ограничение для коротких SKU здесь неприменимо.
+                sku_match = ('resolved', node.get('href'))
+            else:
+                sku_match = (('resolved', identity_url) if identity_url else ('invalid', None)) if identity_url is not None else next(
+                    cell['sku_match'] for cell in shared + relative_cells if 'sku_match' in cell)
             rows.append({'observation_index': index, 'sku_match': sku_match, 'values': values, 'evidence': evidence})
             continue
         identity_values = legacy_values(values) if has_conversion else values

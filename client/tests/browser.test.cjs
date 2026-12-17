@@ -40,6 +40,7 @@ async function main() {
   })
   let page
   try {
+    await require('./auto-browser.cjs')(browser, output)
     await require('./image-browser.cjs')(browser, output)
     await require('./inspector-browser.cjs')(browser, output)
     await require('./visual-browser.cjs')(browser, output)

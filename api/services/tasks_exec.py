@@ -407,6 +407,7 @@ def _extract(task: Task, token: int) -> None:
         content_type=snapshot.content_type,
         charset=snapshot.charset,
         source_url=snapshot.final_url or snapshot.source_url,
+        auto_crawl=crawl,
         require_match=has_types,
         **identity_extract_options(snapshot, revision),
     )
