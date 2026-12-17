@@ -102,6 +102,11 @@ export default {
     connectionLost:
       'Не удалось обновить состояние. Сбор может продолжаться. Показаны последние полученные сведения.',
     retry: 'Повторить',
+    unavailable: {
+      expired: 'Результат удалён по правилам хранения. Для получения новых данных запустите сбор заново.',
+      purging: 'Идёт очистка результата. Записи уже недоступны.',
+      gone: 'Результат больше недоступен из-за очистки. Для получения новых данных запустите сбор заново.',
+    },
     recordsFailed: 'Не удалось получить записи. Последние загруженные данные сохранены.',
     loadJobFailed: 'Не удалось загрузить задание. Обновите страницу или откройте его снова.',
     draftKept:
@@ -249,6 +254,11 @@ export default {
     connectionLost:
       'The state could not be refreshed. Collection may still be running. The last known state is shown.',
     retry: 'Retry',
+    unavailable: {
+      expired: 'The retention policy removed this result. Run the collection again to get new data.',
+      purging: 'This result is being deleted. Its records are no longer available.',
+      gone: 'This result is no longer available due to cleanup. Run the collection again to get new data.',
+    },
     recordsFailed: 'Records could not be loaded. Previously loaded data has been retained.',
     loadJobFailed: 'The job could not be loaded. Refresh the page or open it again.',
     draftKept:
@@ -394,6 +404,11 @@ export default {
     connectionLost:
       'Impossible d’actualiser l’état. La collecte peut continuer. Le dernier état connu est affiché.',
     retry: 'Réessayer',
+    unavailable: {
+      expired: 'La politique de conservation a supprimé ce résultat. Relancez la collecte pour obtenir de nouvelles données.',
+      purging: 'Ce résultat est en cours de suppression. Les enregistrements ne sont plus disponibles.',
+      gone: 'Ce résultat n’est plus disponible après le nettoyage. Relancez la collecte pour obtenir de nouvelles données.',
+    },
     recordsFailed:
       'Impossible de charger les enregistrements. Les données déjà chargées sont conservées.',
     loadJobFailed: 'Impossible de charger la tâche. Actualisez la page ou ouvrez-la à nouveau.',

@@ -84,6 +84,7 @@ export function useScoutWorkflow() {
   const connectionLost = ref(false)
   const recordsError = ref(false)
   const recordsLoading = ref(false)
+  const unavailableReason = ref('')
   const pageError = ref('')
   const savedStamp = ref('')
   const savedRevision = ref(null)
@@ -357,8 +358,11 @@ export function useScoutWorkflow() {
           const params = full
             ? { limit: 200, value_format: 'typed_v1', ...(cursor ? { cursor } : {}) }
             : { limit: 20, order: 'recent', value_format: 'typed_v1' }
-          const response = await apiClient.get(scoutEndpoints.records(publicId), params)
+          const response = await apiClient.get(scoutEndpoints.records(publicId), params, true, {
+            quietStatuses: [410],
+          })
           if (!current()) return
+          if (response.status === 410) return clearRecords('gone')
           recordsError.value = !response.success
           if (!response.success) return
           if (Array.isArray(response.data.records)) rows.push(...response.data.records)
@@ -381,14 +385,18 @@ export function useScoutWorkflow() {
     return load.promise
   }
 
-  function clearRecords() {
+  function clearRecords(reason = '') {
     recordsLoad = null
+    unavailableReason.value = reason
     recordsLoading.value = false
     records.value = []
     recordsError.value = false
   }
 
   function refreshRecords(data) {
+    if (['purging', 'expired'].includes(data.results_availability))
+      return clearRecords(data.results_availability)
+    if (unavailableReason.value) return
     if (data.record_count) return loadRecords(data)
     clearRecords()
   }
@@ -726,11 +734,14 @@ export function useScoutWorkflow() {
     const owner = context
     exporting.value = true
     try {
-      const response = await apiClient.post(scoutEndpoints.exportRun(id), {
-        kind: exportKind.value,
-        value_format: 'typed_v1',
-      })
+      const response = await apiClient.post(
+        scoutEndpoints.exportRun(id),
+        { kind: exportKind.value, value_format: 'typed_v1' },
+        true,
+        { quietStatuses: [410] },
+      )
       if (disposed || owner !== context || query.value.run !== id) return
+      if (response.status === 410) return clearRecords('gone')
       if (!response.success) {
         showError(response.message || t('scout.flow.download'))
         return
@@ -793,6 +804,7 @@ export function useScoutWorkflow() {
     connectionLost,
     recordsError,
     recordsLoading,
+    unavailableReason,
     pageError,
     dirty,
     stage,

@@ -4,7 +4,12 @@ import FormCard from '@/components/FormCard.vue'
 import FormField from '@/components/FormField.vue'
 import { useAppI18n } from '@/i18n/useAppI18n.js'
 import { useScoutRunHistory } from '../js/useScoutRunHistory.js'
-const props = defineProps({ jobPublicId: String, targetRunPublicId: String, disabled: Boolean })
+const props = defineProps({
+  jobPublicId: String,
+  baseRunPublicId: String,
+  targetRunPublicId: String,
+  disabled: Boolean,
+})
 const emit = defineEmits(['select', 'job-change'])
 const { t, locale } = useAppI18n(),
   uid = useId()
@@ -23,18 +28,22 @@ const {
   loadJobs,
 } = useScoutRunHistory(toRef(props, 'jobPublicId'))
 const base = ref(''),
-  target = ref(props.targetRunPublicId || '')
-watch(jobId, () => {
-  base.value = ''
-  target.value = props.targetRunPublicId || ''
-})
+  target = ref('')
 watch(
-  () => props.targetRunPublicId,
-  (id) => {
-    target.value = id || ''
+  [jobId, () => props.baseRunPublicId, () => props.targetRunPublicId],
+  ([, baseId, targetId]) => {
+    base.value = baseId || ''
+    target.value = targetId || ''
   },
+  { immediate: true },
 )
 const eligible = (id) => rows.value.find((row) => row.public_id === id && row.comparison_eligible)
+const selectionHint = computed(() => {
+  if (base.value && base.value === target.value) return 'sameRun'
+  if (cursor.value && [base.value, target.value].some((id) => id && !rows.value.some((row) => row.public_id === id)))
+    return 'loadSelection'
+  return ''
+})
 const canApply = computed(
   () =>
     !props.disabled &&
@@ -198,6 +207,9 @@ const h = (key) => t(`scout.comparison.history.${key}`)
       <p v-if="loaded" class="small scout-muted">
         {{ t('scout.comparison.history.loaded', { count: rows.length }) }}
       </p>
+      <p v-if="selectionHint" :id="`${uid}-hint`" class="scout-warning" role="status">
+        {{ h(selectionHint) }}
+      </p>
       <div class="scout-comparison-buttons">
         <button
           v-if="cursor"
@@ -213,6 +225,7 @@ const h = (key) => t(`scout.comparison.history.${key}`)
           class="btn btn-primary"
           type="button"
           :disabled="!canApply"
+          :aria-describedby="selectionHint ? `${uid}-hint` : undefined"
           @click="select"
         >
           {{ h('apply') }}

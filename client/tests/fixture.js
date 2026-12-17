@@ -85,6 +85,8 @@ apiClient.get = async (url, params = {}) => {
   fixture.calls.push(['get', url, clone(params)])
   if (fixture.networkDown) throw new Error('Fixture network interruption')
   if (url.endsWith('/records/')) {
+    if (fixture.recordsStatus)
+      return { success: false, status: fixture.recordsStatus }
     if (fixture.deferNextRecords) {
       fixture.deferNextRecords = false
       await new Promise((resolve) => {
@@ -152,6 +154,7 @@ apiClient.patch = async (url, body) => {
 }
 apiClient.post = async (url, body) => {
   fixture.calls.push(['post', url])
+  if (url.endsWith('/export/') && fixture.exportExpired) return { success: false, status: 410 }
   if (url === 'scout/jobs/') return apiClient.patch(`scout/jobs/${jobId}/`, body)
   if (url.endsWith('/explore/')) {
     fixture.run = {
